@@ -11,12 +11,17 @@ from fastapi.responses import StreamingResponse
 from minio.error import S3Error
 from pydantic import BaseModel
 
-from .agent_connector import run_pipeline_with_files
+import requests
+from starlette.concurrency import run_in_threadpool
+
+from .agent_connector import run_pipeline_with_files, _call_anonymize_service
 from db.sqlite_db import (
     delete_doc,
     get_record,
     get_saved_rows,
     set_editable_json_key,
+    set_editable_extracted_key,
+    set_editable_extracted_key,
     set_editable_text_key,
     upsert_lab_row,
 )
@@ -102,7 +107,7 @@ async def run_agent_endpoint(
     request: Request,
     files: List[UploadFile] = File(...),
     prompt: str = Form("Process these documents"),
-    language: str = Form("mkd+eng"),
+    language: str = Form("mk"),
 ):
     max_bytes = _max_upload_bytes()
 
@@ -207,9 +212,12 @@ async def get_doc_text(
     json_key = rec.get("editable_json_key") or rec.get("json_key") or rec.get("loinc_key")
 
     if type == "extracted":
-        if not extracted_key:
-            raise HTTPException(status_code=404, detail="no extracted text")
-        return {"type": type, "content": get_text_object(mc, cfg.bronze_bucket, extracted_key)}
+       edited_extracted_key = rec.get("editable_extracted_key")
+       if edited_extracted_key:
+           return {"type": type, "content": get_text_object(mc, cfg.silver_bucket, edited_extracted_key)}
+       if not extracted_key:
+           raise HTTPException(status_code=404, detail="no extracted text")
+       return {"type": type, "content": get_text_object(mc, cfg.bronze_bucket, extracted_key)}
 
     if type == "anonymized":
         if not anonymized_key:
@@ -240,7 +248,10 @@ async def save_doc_text(doc_id: str, body: SaveTextRequest):
             content_type="text/plain; charset=utf-8",
         )
 
-        set_editable_text_key(doc_id, editable_text_key=key)
+        if body.type == "extracted":
+            set_editable_extracted_key(doc_id, editable_extracted_key=key)
+        else:
+            set_editable_text_key(doc_id, editable_text_key=key)
         return {"ok": True, "key": key}
 
     try:
@@ -263,6 +274,42 @@ async def save_doc_text(doc_id: str, body: SaveTextRequest):
 
     set_editable_json_key(doc_id, editable_json_key=key)
     return {"ok": True, "key": key}
+
+
+@router.post("/docs/{doc_id}/reanonymize", summary="Re-run anonymization on the current extracted text")
+async def reanonymize(doc_id: str, language: str = "mk"):
+    if language not in ("mk", "en"):
+        raise HTTPException(status_code=400, detail="language must be 'mk' or 'en'")
+
+    cfg = MinioConfig()
+    mc = client(cfg)
+    rec = _require_record(doc_id)
+
+    edited_extracted_key = rec.get("editable_extracted_key")
+    if edited_extracted_key:
+        source = get_text_object(mc, cfg.silver_bucket, edited_extracted_key)
+    elif rec.get("text_key"):
+        source = get_text_object(mc, cfg.bronze_bucket, rec["text_key"])
+    else:
+        raise HTTPException(status_code=404, detail="no extracted text to anonymize")
+
+    try:
+        anonymized = await run_in_threadpool(_call_anonymize_service, source, language)
+    except requests.RequestException as e:
+        raise HTTPException(status_code=502, detail=f"anonymize service failed: {e}")
+
+    key = f"documents/{doc_id}/user_anonymized.txt"
+    data = anonymized.encode("utf-8")
+    mc.put_object(
+        cfg.silver_bucket,
+        key,
+        io.BytesIO(data),
+        length=len(data),
+        content_type="text/plain; charset=utf-8",
+    )
+    set_editable_text_key(doc_id, editable_text_key=key)
+
+    return {"ok": True, "key": key, "content": anonymized}
 
 
 @router.post("/docs/{doc_id}/regenerate-json", summary="Regenerate JSON from current editable text")

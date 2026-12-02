@@ -7,3 +7,5 @@ openai
 
 python-dotenv
 pydantic-ai
+
+requests==2.32.3

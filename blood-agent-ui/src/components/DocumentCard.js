@@ -25,6 +25,7 @@ import SaveIcon from "@mui/icons-material/Save";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import SyncRoundedIcon from "@mui/icons-material/SyncRounded";
+import AutoFixHighIcon from "@mui/icons-material/AutoFixHigh";
 
 import JsonTableEditor from "./JsonTableEditor";
 
@@ -130,7 +131,7 @@ export default function DocumentCard({ doc, apiBase, onDeleted, onToast }) {
   const docId = doc?.doc_id;
 
   const [meta, setMeta] = useState(null);
-  const [tab, setTab] = useState("json");
+  const [tab, setTab] = useState("anonymized");
   const [text, setText] = useState("");
   const [jsonObj, setJsonObj] = useState(null);
   const [savedRows, setSavedRows] = useState([]);
@@ -236,11 +237,12 @@ export default function DocumentCard({ doc, apiBase, onDeleted, onToast }) {
     [docId, tab, loadMeta, loadSavedRows, loadResults, loadText, toast]
   );
 
+
   useEffect(() => {
     if (!docId) return;
-    setTab("json");
-    loadAll("json");
-  }, [docId, loadAll]);
+    setTab("anonymized");
+    loadAll("anonymized");
+  }, [docId]);
 
   useEffect(() => {
     if (!docId) return;
@@ -298,6 +300,34 @@ export default function DocumentCard({ doc, apiBase, onDeleted, onToast }) {
       setLoading(false);
     }
   };
+
+  const reanonymize = async () => {
+    if (!docId) return;
+    const ok = window.confirm(
+        "Re-run anonymization on the Extracted text?\n\n" +
+        "This replaces the current Anonymized text, including any manual edits there. " +
+        "If you are on the Extracted tab, it is saved first."
+    );
+    if (!ok) return;
+
+    if (tab === "extracted") await saveText();
+
+    setLoading(true);
+    try {
+      const res = await fetch(`${apiBase}/docs/${docId}/reanonymize`, { method: "POST" });
+      if (!res.ok) {
+        const err = await safeJson(res);
+        toast(`Re-anonymize failed: ${err?.detail || res.statusText}`, "error");
+        return;
+      }
+      setTab("anonymized");
+      await loadText("anonymized");
+      toast("Re-anonymized from the current Extracted text.", "success");
+    } finally {
+      setLoading(false);
+    }
+  };
+
 
   const regenerate = async () => {
     if (!docId) return;
@@ -474,8 +504,8 @@ export default function DocumentCard({ doc, apiBase, onDeleted, onToast }) {
           alignItems: "start"
         }}
       >
-        <Box sx={{ display: "grid", gap: 2 }}>
-          <Box>
+        <Box sx={{ display: "contents" }}>
+          <Box sx={{ gridColumn: { lg: 1 }, gridRow: { lg: "1 / span 2" }, position: { lg: "sticky" }, top: { lg: 12 } }}>
             <Typography sx={{ fontWeight: 950, fontSize: 13.8, mb: 1 }}>Preview</Typography>
 
             <Box
@@ -491,7 +521,7 @@ export default function DocumentCard({ doc, apiBase, onDeleted, onToast }) {
                   component="img"
                   src={previewUrl}
                   alt="preview"
-                  sx={{ width: "100%", display: "block", maxHeight: 340, objectFit: "contain" }}
+                  sx={{ width: "100%", display: "block", maxHeight: { xs: 340, lg: "calc(100vh - 140px)" }, objectFit: "contain" }}
                 />
               ) : (
                 <Box sx={{ p: 2 }}>
@@ -518,7 +548,7 @@ export default function DocumentCard({ doc, apiBase, onDeleted, onToast }) {
             )}
           </Box>
 
-          <Box>
+          <Box sx={{ gridColumn: { lg: 2 }, gridRow: { lg: 1 } }}>
             <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
               <Box>
                 <Typography sx={{ fontWeight: 950, fontSize: 13.8 }}>Editor</Typography>
@@ -551,6 +581,24 @@ export default function DocumentCard({ doc, apiBase, onDeleted, onToast }) {
                   sx={{ borderRadius: 3, fontWeight: 950 }}
                 >
                   Save
+                </Button>
+
+
+                <Button
+                    variant="outlined"
+                    size="small"
+                    startIcon={<AutoFixHighIcon />}
+                    onClick={reanonymize}
+                    disabled={loading}
+                    sx={{
+                      borderRadius: 3,
+                      fontWeight: 950,
+                      color: "rgba(229,231,235,0.88)",
+                      borderColor: "rgba(124,92,255,0.35)",
+                      "&:hover": { borderColor: "rgba(124,92,255,0.55)" }
+                    }}
+                >
+                  Re-anonymize
                 </Button>
 
                 <Button
@@ -597,9 +645,9 @@ export default function DocumentCard({ doc, apiBase, onDeleted, onToast }) {
                   "& .MuiTabs-indicator": { height: 3, borderRadius: 2, backgroundColor: "rgba(124,92,255,0.85)" }
                 }}
               >
-                <Tab value="json" label="JSON" />
-                <Tab value="anonymized" label="Anonymized" />
                 <Tab value="extracted" label="Extracted" />
+                <Tab value="anonymized" label="Anonymized" />
+                <Tab value="json" label="JSON" />
               </Tabs>
 
               <Divider sx={{ borderColor: "rgba(148,163,184,0.14)" }} />
@@ -609,7 +657,8 @@ export default function DocumentCard({ doc, apiBase, onDeleted, onToast }) {
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   multiline
-                  minRows={14}
+                  minRows={22}
+                  maxRows={22}
                   fullWidth
                   placeholder={tab === "json" ? '{\n  "tests": []\n}' : "Text will appear here…"}
                   sx={{
@@ -635,7 +684,7 @@ export default function DocumentCard({ doc, apiBase, onDeleted, onToast }) {
           </Box>
         </Box>
 
-        <Box>
+        <Box sx={{ gridColumn: { lg: 2 }, gridRow: { lg: 2 } }}>
           <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
             <Box>
               <Typography sx={{ fontWeight: 950, fontSize: 13.8 }}>Table editor</Typography>

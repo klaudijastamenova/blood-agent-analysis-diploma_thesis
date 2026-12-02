@@ -2,8 +2,9 @@ version: "3.8"
 
 services:
   minio:
-    image: quay.io/minio/minio:latest
+    image: bitnamilegacy/minio:latest
     container_name: blood-agent-minio
+    user: root
     environment:
       MINIO_ROOT_USER: admin
       MINIO_ROOT_PASSWORD: admin123
@@ -21,7 +22,7 @@ services:
     restart: unless-stopped
 
   minio-init:
-    image: quay.io/minio/mc:latest
+    image: bitnamilegacy/minio-client:latest
     container_name: blood-agent-minio-init
     depends_on:
       minio:
@@ -34,6 +35,24 @@ services:
       echo 'MinIO buckets (bronze, silver) ready'
       "
     restart: "no"
+
+  blood-agent-extract:
+    build:
+      context: ./blood-agent-extract
+      dockerfile: Dockerfile
+    container_name: blood-agent-extract
+    ports:
+      - "8002:8002"
+    restart: unless-stopped
+
+  blood-agent-anonymize:
+    build:
+      context: ./blood-agent-anonymize
+      dockerfile: Dockerfile
+    container_name: blood-agent-anonymize
+    ports:
+      - "8003:8003"
+    restart: unless-stopped
 
   api:
     build:
@@ -54,14 +73,43 @@ services:
       MODEL_NAME: "gpt-4o"
       OPENAI_API_KEY: "${OPENAI_API_KEY}"
 
+      EXTRACT_SERVICE_URL: "http://blood-agent-extract:8002"
+      ANONYMIZE_SERVICE_URL: "http://blood-agent-anonymize:8003"
+
     ports:
       - "8000:8000"
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+      blood-agent-extract:
+        condition: service_started
+      blood-agent-anonymize:
+        condition: service_started
+    volumes:
+      - sqlite-data:/data
+    restart: unless-stopped
+
+  blood-agent-mcp:
+    build:
+      context: ./blood-agent-mcp
+      dockerfile: Dockerfile
+    container_name: blood-agent-mcp
+    environment:
+      MINIO_ENDPOINT: "minio:9000"
+      MINIO_ACCESS_KEY: "admin"
+      MINIO_SECRET_KEY: "admin123"
+      MINIO_SECURE: "false"
+      MINIO_SILVER_BUCKET: "silver"
+      SQLITE_DB_PATH: "/data/bronze.sqlite3"
+    ports:
+      - "8004:8004"
     depends_on:
       minio-init:
         condition: service_completed_successfully
     volumes:
       - sqlite-data:/data
     restart: unless-stopped
+
 
   ui:
     build:

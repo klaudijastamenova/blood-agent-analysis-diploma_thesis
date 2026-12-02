@@ -59,6 +59,7 @@ def init_db() -> None:
                     json_text TEXT,
                     editable_json_key TEXT,
                     editable_text_key TEXT,
+                    editable_extracted_key TEXT,
                     filename TEXT
                 );
                 """
@@ -100,7 +101,9 @@ def init_db() -> None:
                 "json_text": "TEXT",
                 "editable_json_key": "TEXT",
                 "editable_text_key": "TEXT",
+                "editable_extracted_key": "TEXT",
                 "filename": "TEXT",
+
             }
             for col, ddl in desired_cols.items():
                 if col not in existing_cols:
@@ -146,6 +149,7 @@ def _upsert_base(
     json_text: Optional[str] = None,
     editable_json_key: Optional[str] = None,
     editable_text_key: Optional[str] = None,
+    editable_extracted_key: Optional[str] = None,
     filename: Optional[str] = None,
 ) -> None:
     init_db()
@@ -189,6 +193,8 @@ def _upsert_base(
         fields["editable_json_key"] = editable_json_key
     if editable_text_key is not None:
         fields["editable_text_key"] = editable_text_key
+    if editable_extracted_key is not None:
+        fields["editable_extracted_key"] = editable_extracted_key
 
     if filename is not None:
         fields["filename"] = filename
@@ -308,6 +314,10 @@ def set_editable_json_key(doc_id: str, editable_json_key: str) -> None:
 
 def set_editable_text_key(doc_id: str, editable_text_key: str) -> None:
     _upsert_base(doc_id, editable_text_key=editable_text_key)
+
+
+def set_editable_extracted_key(doc_id: str, editable_extracted_key: str) -> None:
+    _upsert_base(doc_id, editable_extracted_key=editable_extracted_key)
 
 
 def set_filename(doc_id: str, filename: str) -> None:
