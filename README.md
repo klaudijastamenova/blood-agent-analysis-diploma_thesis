@@ -1,5 +1,7 @@
 # Blood Agent — Local OCR, Anonymization and MCP for Lab Reports
 
+> An extension of the team project [nikolasarafimov/blood-agent-analysis](https://github.com/nikolasarafimov/blood-agent-analysis), created for a bachelor's thesis.
+
 Processing pipeline for laboratory reports (PDF/images):
 **OCR → anonymization → JSON structuring → LOINC validation**, with results exposed via an **MCP server**.
 
@@ -74,6 +76,6 @@ Developed collaboratively by Klaudija Stamenova, Nikola Sarafimov, Magdalena Tra
 
 ## Disclaimer
 
-For academic and research purposes only, not a medical device. Anonymization replaces direct identifiers
+For academic and research purposes only; not a medical device. Anonymization replaces direct identifiers
 with tags and does not guarantee legal anonymity. Outputs of language models may be inaccurate and
 must be reviewed before any real-world use.
