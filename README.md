@@ -1,107 +1,79 @@
-# 🩸 Blood Agent — AI-Powered Blood Test Analysis Platform
+# Blood Agent — Local OCR, Anonymization and MCP for Lab Reports
 
-Blood Agent is an end-to-end AI system for processing blood test documents (PDFs/images):
-**OCR → anonymization → structured extraction → LOINC enrichment**.
+Processing pipeline for laboratory reports (PDF/images):
+**OCR → anonymization → JSON structuring → LOINC validation**, with results exposed via an **MCP server**.
 
-It combines an **LLM tool-orchestrated pipeline**, **FastAPI**, **MinIO object storage**, and a **React web UI** to convert raw lab reports into **anonymized, structured, semantically enriched** laboratory data.
+OCR and anonymization run **locally** as standalone services (no external API needed up to the anonymized text).
+Only the JSON structuring and LOINC validation steps call an external LLM.
 
----
+## Architecture
 
-## 🚀 Features
+| Service | Port | Description |
+|---|---|---|
+| `ui` | 3000 | React + MUI web interface (served by nginx) |
+| `api` | 8000 | FastAPI orchestrator (Swagger at `/docs`) |
+| `blood-agent-extract` | 8002 | OCR service (PaddleOCR, Cyrillic PP-OCRv5) |
+| `blood-agent-anonymize` | 8003 | Anonymization (GLiNER + regex rules) |
+| `blood-agent-mcp` | 8004 | MCP server (streamable HTTP, `/mcp`) |
+| `minio` | 9000 / 9090 | Object storage (buckets `bronze`, `silver`) |
 
-- Upload blood test PDFs or images
-- OCR & text extraction (PDF + image support)
-- Automated anonymization of personal identifiers (PII)
-- LLM-based lab result extraction into structured JSON
-- LOINC code lookup, validation & enrichment
-- MinIO object storage (Bronze / Silver layers)
-- FastAPI backend with Swagger/OpenAPI docs
-- React web UI (chat + workspace review experience)
-- Agent-orchestrated pipeline (PydanticAI)
+SQLite (`/data/bronze.sqlite3`) stores document metadata and edited table rows.
 
----
+## Processing pipeline
 
-## 🧪 Processing Pipeline
+1. Upload document (max 20 MB, up to 5 files in the UI)
+2. Extract text (Extract service) → stored in `bronze` (status `extracted`)
+3. Anonymize (Anonymize service) → stored in `silver` (status `anonymized`)
+4. Structure into JSON (external LLM) → status `json_serialized`
+5. Validate/enrich with LOINC codes (external LLM) → status `loinc_validated`
 
-1. Upload a blood test document (PDF or image)
-2. OCR & text extraction
-3. Store raw inputs and extracted artifacts in **Bronze** (MinIO)
-4. Anonymize personal identifiers (PII)
-5. Convert anonymized text into structured JSON
-6. Validate and enrich lab items with **LOINC** codes
-7. Store anonymized text + enriched JSON outputs in **Silver** (MinIO)
+Without an LLM key, the pipeline stops at `anonymized`; review and editing remain available.
 
-Each step is executed as a tool in an agent-driven workflow.
+## MCP tools
 
----
+Read-only access to the `silver` bucket and the database:
 
-## 🛠️ Tech Stack
+- `list_processed_documents` — documents with status and last update
+- `get_anonymized_text` — anonymized text (manual edits take precedence)
+- `get_lab_results` — structured JSON results, if generated
 
-### Backend
-- Python 3.10+
-- FastAPI
-- PydanticAI
-- OpenAI / Anthropic / Ollama (configurable)
-- SQLite
-- MinIO (S3-compatible object storage)
+Endpoint: `http://localhost:8004/mcp` (e.g. test with MCP Inspector).
 
-### Frontend
-- React
-- Fetch API
-- Workspace-style UI
+## Run locally
 
-### AI / NLP
-- OCR (Tesseract, OCRmyPDF)
-- LLM-based extraction and validation
-- LOINC semantic enrichment
+Requirements: Docker + Docker Compose.
 
----
-
-## ▶️ Run Locally (Docker)
-
-### Prerequisites
-- Docker + Docker Compose
-
-### Setup
-1. Create a `.env` file (example):
-   - `OPENAI_API_KEY=...`
-
-2. Start services:
+1. (Optional) create a `.env` file for the LLM steps:
+   ```
+   OPENAI_API_KEY=...
+   ```
+   The model is configured via `MODEL_PROVIDER` / `MODEL_NAME` in `docker-compose.yml`
+   (default: `openai` / `gpt-4o`; any OpenAI-compatible server also works).
+2. Start everything:
    ```bash
    docker compose up --build
-   
----
+   ```
+3. Open:
+   - UI: http://localhost:3000
+   - API docs: http://localhost:8000/docs
 
-## Access
+The first request is slower because the local models are downloaded and loaded on first use.
 
-- **Frontend: http://localhost:3000**
-- **API (Swagger): http://localhost:8000/docs**
+## Repository structure
 
----
+- `blood-agent-ui/` — React UI
+- `blood-agent-api/` — FastAPI orchestrator
+- `blood-agent/` — LLM steps, LOINC validation, SQLite layer
+- `blood-agent-extract/` — OCR service
+- `blood-agent-anonymize/` — anonymization service
+- `blood-agent-mcp/` — MCP server
 
-## 📁 Repository Structure (high level)
+## Team
 
-- **blood-agent/ — agent + tools (OCR, anonymize, JSON extraction, LOINC validation)**
-- **blood-agent-api/ — FastAPI service (endpoints, persistence, MinIO integration)**
-- **blood-agent-ui/ — React UI (upload, chat, workspace review)**
+Developed collaboratively by Klaudija Stamenova, Nikola Sarafimov, Magdalena Trajkova, Marija Cvetanovska and Simeon Minoski.
 
----
+## Disclaimer
 
-## 👥 Team Members
-
-This project was developed collaboratively by:
-
-- **Nikola Sarafimov**
-- **Klaudija Stamenova**
-- **Magdalena Trajkova**
-- **Marija Cvetanovska**
-- **Simeon Minoski**
-
----
-
-## 📌 Notes & Disclaimer
-
-- This project is for **academic and research purposes only**.  
-- It is **not a certified medical device** and must **not** be used for clinical diagnosis, treatment, or medical decision-making.  
-- The system applies an **automated anonymization pipeline** intended to remove personally identifiable information (PII). However, anonymization is not guaranteed to be perfect; users remain responsible for verifying outputs and complying with applicable privacy and data protection regulations.  
-- Outputs generated by large language models may contain inaccuracies or omissions and should always be reviewed by qualified professionals before any real-world use.
+For academic and research purposes only, not a medical device. Anonymization replaces direct identifiers
+with tags and does not guarantee legal anonymity. Outputs of language models may be inaccurate and
+must be reviewed before any real-world use.
